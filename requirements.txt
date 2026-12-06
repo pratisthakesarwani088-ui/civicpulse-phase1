@@ -1,0 +1,7 @@
+duckdb>=1.1
+pyarrow>=17.0
+pandas>=2.2
+polars>=1.0
+pandera>=0.20
+streamlit>=1.38
+pytest>=8.0
