@@ -21,7 +21,11 @@ pip install -r requirements.txt
 ```bash
 python run_pipeline.py
 ```
-
+## Run with Docker
+```bash
+docker build -t civicpulse .
+docker run --rm civicpulse
+```
 ## Folder Structure
 ```
 data/raw/          Client data files (not pushed to GitHub)
