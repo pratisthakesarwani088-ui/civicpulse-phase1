@@ -308,3 +308,21 @@ This is a proposed design, not an approved business-rule specification.
 Approval is required for the table structure, validation handling, category mappings, urban/rural classification, restoration timestamp interpretation, planned-shutdown exclusion, and event-level reporting approach.
 
 **Next milestone:** Obtain mentor/client feedback and update this document before implementing the warehouse schema and validation logic.
+
+### 4.10 `daily_service_summary`
+
+**Grain:** One row per date, subdivision, area type, and complaint category.
+
+| Column | Purpose |
+|---|---|
+| `summary_date` | Reporting date |
+| `subdivision_id` | Subdivision reference |
+| `area_type` | Urban or rural classification |
+| `nature_id` | Complaint category reference |
+| `docket_volume` | Number of eligible dockets |
+| `median_closure_hours` | Median closure duration |
+| `p90_closure_hours` | 90th percentile closure duration |
+| `open_backlog` | Number of open dockets at the reporting cut-off |
+| `within_target_share` | Share of eligible closed dockets meeting the applicable target |
+
+This table must be derived from documented SQL and use approved urban/rural mappings and restoration targets.
