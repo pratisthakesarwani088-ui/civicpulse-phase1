@@ -1,6 +1,7 @@
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-RAW_DIR = BASE_DIR / "data" / "raw"
-PROCESSED_DIR = BASE_DIR / "data" / "processed"
-DB_PATH = PROCESSED_DIR / "civicpulse.duckdb"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
+PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
+DUCKDB_PATH = PROCESSED_DATA_DIR / "vuvl_dockets.duckdb"
+FILE_PREFIX = "VUVL_dockets_"

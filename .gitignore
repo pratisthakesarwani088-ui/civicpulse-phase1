@@ -228,4 +228,5 @@ data/processed/*
 !data/processed/.gitkeep
 
 data/raw/*
-anaconda_projects 
+# Ignore Anaconda project files
+anaconda_projects/*
