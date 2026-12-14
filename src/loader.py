@@ -1,19 +1,42 @@
+import csv
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import uuid
 import duckdb
+
+PII_COLUMNS = {"CONSUMER_NAME", "CONTACT"}
+
+
+def _is_pii_column(col_name: str | None) -> bool:
+    if not col_name:
+        return False
+    return col_name.strip().upper() in PII_COLUMNS
+
+
+def _sanitize_row(row: dict[str | None, str | None]) -> dict[str, str]:
+    """Drop PII columns (CONSUMER_NAME, CONTACT) before payload creation or validation."""
+    sanitized: dict[str, str] = {}
+    for key, val in row.items():
+        if _is_pii_column(key):
+            continue
+        clean_key = (key or "").strip()
+        if not clean_key:
+            continue
+        sanitized[clean_key] = val.strip() if isinstance(val, str) else ""
+    return sanitized
 
 
 def ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("""
         CREATE TABLE IF NOT EXISTS dockets_loaded (
-            row_payload JSON NOT NULL,
+            row_payload VARCHAR NOT NULL,
             source_file VARCHAR NOT NULL,
             loaded_at TIMESTAMP NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS dockets_set_aside (
-            row_payload JSON NOT NULL,
+            row_payload VARCHAR NOT NULL,
             rejection_reason VARCHAR NOT NULL,
             source_file VARCHAR NOT NULL,
             set_aside_at TIMESTAMP NOT NULL
@@ -33,99 +56,72 @@ def ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def load_monthly_file(db_path: Path, file_path: Path) -> dict:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    resolved_db = Path(db_path).resolve()
+    resolved_file = Path(file_path).resolve()
+    resolved_db.parent.mkdir(parents=True, exist_ok=True)
+
     started_at = datetime.now(timezone.utc)
     run_id = str(uuid.uuid4())
-    source_name = file_path.name
+    source_name = resolved_file.name
     in_txn = False
 
-    con = duckdb.connect(str(db_path))
+    seen_keys: set[str] = set()
+    to_load: list[tuple[str, str, datetime]] = []
+    to_set_aside: list[tuple[str, str, str, datetime]] = []
+
+    with resolved_file.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        safe_fields = [
+            col.strip()
+            for col in (reader.fieldnames or [])
+            if col and col.strip() and not _is_pii_column(col)
+        ]
+        key_col = safe_fields[0] if safe_fields else None
+
+        for raw_row in reader:
+            clean_row = _sanitize_row(raw_row)
+            raw_json = json.dumps(clean_row, ensure_ascii=False)
+
+            if not any(clean_row.values()):
+                to_set_aside.append((raw_json, "completely_blank_row", source_name, started_at))
+                continue
+
+            if key_col is not None:
+                key_val = clean_row.get(key_col, "")
+                if not key_val:
+                    to_set_aside.append((raw_json, "missing_key", source_name, started_at))
+                    continue
+                if key_val in seen_keys:
+                    to_set_aside.append((raw_json, "duplicate_key", source_name, started_at))
+                    continue
+                seen_keys.add(key_val)
+
+            to_load.append((raw_json, source_name, started_at))
+
+    rows_read = len(to_load) + len(to_set_aside)
+    rows_loaded = len(to_load)
+    rows_set_aside = len(to_set_aside)
+
+    con = duckdb.connect(str(resolved_db))
     try:
         ensure_tables(con)
-
-        # Read all columns as VARCHAR first so malformed values can be set aside
-        con.execute(
-            """
-            CREATE OR REPLACE TEMP TABLE staged_raw AS
-            SELECT
-                ROW_NUMBER() OVER () AS _row_num,
-                to_json(s) AS row_payload,
-                s.*
-            FROM read_csv_auto(?, all_varchar = true, header = true, ignore_errors = false) AS s;
-            """,
-            [str(file_path)],
-        )
-
-        cols = [
-            row[0]
-            for row in con.execute("DESCRIBE staged_raw").fetchall()
-            if row[0] not in ("_row_num", "row_payload")
-        ]
-
-        if cols:
-            non_empty_expr = " OR ".join(
-                f'"{c}" IS NOT NULL AND trim(CAST("{c}" AS VARCHAR)) <> \'\''
-                for c in cols
-            )
-            all_blank_expr = f"NOT ({non_empty_expr})"
-            # Customize key_col once you confirm your primary key / unique docket column
-            key_col = cols[0]
-            dup_expr = (
-                f'ROW_NUMBER() OVER (PARTITION BY trim(CAST("{key_col}" AS VARCHAR)) ORDER BY _row_num) > 1 '
-                f'AND "{key_col}" IS NOT NULL AND trim(CAST("{key_col}" AS VARCHAR)) <> \'\''
-            )
-        else:
-            all_blank_expr = "TRUE"
-            dup_expr = "FALSE"
-
-        con.execute(f"""
-            CREATE OR REPLACE TEMP TABLE classified AS
-            SELECT
-                row_payload,
-                CASE
-                    WHEN {all_blank_expr} THEN 'completely_blank_row'
-                    WHEN {dup_expr} THEN 'duplicate_key'
-                    ELSE NULL
-                END AS rejection_reason
-            FROM staged_raw;
-        """)
-
-        rows_read = con.execute("SELECT COUNT(*) FROM classified").fetchone()[0]
-        rows_loaded = con.execute(
-            "SELECT COUNT(*) FROM classified WHERE rejection_reason IS NULL"
-        ).fetchone()[0]
-        rows_set_aside = con.execute(
-            "SELECT COUNT(*) FROM classified WHERE rejection_reason IS NOT NULL"
-        ).fetchone()[0]
-
-        if rows_read != rows_loaded + rows_set_aside:
-            raise ValueError(
-                f"Row count invariant failed: read={rows_read}, loaded={rows_loaded}, set_aside={rows_set_aside}"
-            )
-
         finished_at = datetime.now(timezone.utc)
 
         con.execute("BEGIN TRANSACTION;")
         in_txn = True
 
-        con.execute(
-            """
-            INSERT INTO dockets_loaded (row_payload, source_file, loaded_at)
-            SELECT row_payload, ?, ?
-            FROM classified
-            WHERE rejection_reason IS NULL;
-            """,
-            [source_name, finished_at],
-        )
-        con.execute(
-            """
-            INSERT INTO dockets_set_aside (row_payload, rejection_reason, source_file, set_aside_at)
-            SELECT row_payload, rejection_reason, ?, ?
-            FROM classified
-            WHERE rejection_reason IS NOT NULL;
-            """,
-            [source_name, finished_at],
-        )
+        if to_load:
+            con.executemany(
+                "INSERT INTO dockets_loaded (row_payload, source_file, loaded_at) VALUES (?, ?, ?);",
+                [(payload, src, finished_at) for payload, src, _ in to_load],
+            )
+
+        if to_set_aside:
+            con.executemany(
+                "INSERT INTO dockets_set_aside (row_payload, rejection_reason, source_file, set_aside_at) VALUES (?, ?, ?, ?);",
+                [(payload, reason, src, finished_at) for payload, reason, src, _ in to_set_aside],
+            )
+
         con.execute(
             """
             INSERT INTO run_log (
@@ -135,6 +131,7 @@ def load_monthly_file(db_path: Path, file_path: Path) -> dict:
             """,
             [run_id, source_name, rows_read, rows_loaded, rows_set_aside, started_at, finished_at],
         )
+
         con.execute("COMMIT;")
         in_txn = False
 
