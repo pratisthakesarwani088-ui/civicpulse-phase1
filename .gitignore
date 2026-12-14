@@ -229,4 +229,4 @@ data/processed/*
 
 data/raw/*
 # Ignore Anaconda project files
-anaconda_projects/*
+anaconda_projects/
