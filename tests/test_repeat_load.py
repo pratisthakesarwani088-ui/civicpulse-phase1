@@ -31,12 +31,12 @@ def test_loading_same_month_twice_keeps_row_counts(tmp_path):
 
     load_monthly_file(db_path, csv_path)
     loaded_once = count_rows(db_path, "dockets_loaded")
-    set_aside_once = count_rows(db_path, "dockets_set_aside")
+    set_aside_once = count_rows(db_path, "rejected_dockets")
 
     load_monthly_file(db_path, csv_path)
 
     assert count_rows(db_path, "dockets_loaded") == loaded_once
-    assert count_rows(db_path, "dockets_set_aside") == set_aside_once
+    assert count_rows(db_path, "rejected_dockets") == set_aside_once
 
 
 def test_each_load_adds_one_run_log_row(tmp_path):
@@ -47,4 +47,4 @@ def test_each_load_adds_one_run_log_row(tmp_path):
     result = load_monthly_file(db_path, csv_path)
 
     assert count_rows(db_path, "run_log") == 1
-    assert result["rows_read"] == result["rows_loaded"] + result["rows_set_aside"]
+    assert result["rows_read"] == result["rows_loaded"] + result["rows_rejected"]

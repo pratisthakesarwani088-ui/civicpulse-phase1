@@ -326,3 +326,20 @@ Approval is required for the table structure, validation handling, category mapp
 | `within_target_share` | Share of eligible closed dockets meeting the applicable target |
 
 This table must be derived from documented SQL and use approved urban/rural mappings and restoration targets.
+
+## 10. Rejects-table implementation and verification
+
+The loader implements the operational split below:
+
+- `raw_dockets` stores every source CSV row, including original values, with `source_file`, `source_row_number`, and `load_run_id`. This is the restricted raw layer and may contain personal information.
+- `dockets_loaded` stores accepted rows with consumer name and contact columns excluded.
+- `rejected_dockets` stores one primary `reason_code`, `reason_detail`, `disposition` (`REJECT` or `HOLD`), source filename, source row number, and run identifier. It does not copy the source payload or personal information.
+- `run_log` stores per-file row counts and timestamps.
+
+The implementation applies a deterministic first-match validation priority. It records missing docket numbers, duplicate docket numbers, missing or invalid registration timestamps, invalid closure timestamps, unrecognized statuses, missing complaint nature, CLOSED records without closure timestamps, OPEN/IN PROGRESS records with closure timestamps, closure-before-registration anomalies, and missing subdivision or consumer category values. Conditions described as requiring review in Section 5 receive `HOLD`; hard validation failures receive `REJECT`. Optional feeder values are not a rejection condition.
+
+Only one primary reason is stored per source row in this implementation. The raw source record remains available by source filename and row number. Reprocessing a file replaces that file's raw, accepted, rejected, and run-log partitions in a single transaction.
+
+The checks verify that every reject has a reason code and source reference, each file's raw count equals its loaded plus rejected count, and the global raw count equals the global loaded plus rejected count.
+
+This implementation does not change the approval status of the design or business rules. The document remains a draft pending mentor/client approval.

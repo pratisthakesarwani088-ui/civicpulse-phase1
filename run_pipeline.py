@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 from src.config import DUCKDB_PATH, FILE_PREFIX, RAW_DATA_DIR
 from src.loader import load_monthly_file
-
+from src.checks import run as run_checks
 
 def resolve_input_file(file_arg: str | None, month_arg: str | None) -> Path:
     if file_arg:
@@ -27,6 +27,7 @@ def main() -> None:
 
     summary = load_monthly_file(Path(args.db), input_path)
     print(summary)
+    run_checks(Path(args.db))
 
 
 if __name__ == "__main__":
