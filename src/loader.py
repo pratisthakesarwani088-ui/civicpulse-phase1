@@ -16,6 +16,8 @@ TIMESTAMP_FORMATS = (
     "%d-%m-%Y %H:%M:%S",
     "%d/%m/%Y %H:%M:%S",
     "%m/%d/%Y %H:%M:%S",
+    "%d-%m-%Y %H:%M",
+    "%d/%m/%y %I:%M %p",
 )
 
 
