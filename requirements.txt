@@ -5,3 +5,4 @@ polars>=1.0
 pandera>=0.20
 streamlit>=1.38
 pytest>=8.0
+matplotlib>=3.9

@@ -11,8 +11,15 @@ files = sorted(RAW_DATA_DIR.glob(f"{FILE_PREFIX}[0-9]*.csv"))
 if not files:
     raise SystemExit(f"No monthly CSV files found in {RAW_DATA_DIR}")
 
+received = kept_aside = 0
 for file in files:
-    print(load_monthly_file(DUCKDB_PATH, file))
+    result = load_monthly_file(DUCKDB_PATH, file)
+    received += result["rows_read"]
+    kept_aside += result["rows_rejected"]
+    print(result)
+
+print("Rows received:", received)
+print("Rows kept aside:", kept_aside)
 
 # Only non-personal columns go into the file that is published online
 con = duckdb.connect(str(DUCKDB_PATH), read_only=True)
@@ -32,7 +39,10 @@ for column in ["LOGGED_AT", "CLOSED_AT"]:
     )
 
 data["NATURE"] = _normalise_nature(data["NATURE"])
-data = data[data["NATURE"].str.upper() != "TEST"]
+# Billing and new connection complaints are out of scope (BRD 5.2)
+out_of_scope = data["NATURE"].isin(["BILLING", "NEW CONNECTION"])
+print("Billing and new connection:", out_of_scope.sum())
+data = data[~out_of_scope]
 
 # Same subdivision is written in different ways in the source files
 data["SUBDIVISION"] = (

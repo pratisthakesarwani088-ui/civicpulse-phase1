@@ -58,6 +58,8 @@ def _validation_outcome(row: dict, seen_dockets: set[str]) -> tuple[str, str, st
 
     if not docket_no:
         return ("MISSING_DOCKET_NO", "Docket number is blank.", "REJECT")
+    if row.get("NATURE", "").upper() == "TEST":
+        return ("TEST_ROW", "Row is marked TEST and is not a docket.", "REJECT")
     if docket_no in seen_dockets:
         return ("DUPLICATE_DOCKET_NO", "Docket number is duplicated in this source file.", "REJECT")
     seen_dockets.add(docket_no)
