@@ -138,3 +138,23 @@ def test_reloading_same_file_replaces_partition_without_duplicates(tmp_path):
         assert con.execute("SELECT COUNT(*) FROM run_log").fetchone()[0] == 1
     finally:
         con.close()
+
+
+def test_test_row_does_not_replace_real_docket(tmp_path):
+    source = tmp_path / "test_row.csv"
+    test_row = valid_row("D-100")
+    test_row["NATURE"] = "TEST"
+    write_csv(source, [test_row, valid_row("D-100")])
+    db = tmp_path / "test.duckdb"
+
+    summary = load_monthly_file(db, source)
+
+    assert summary["rows_loaded"] == 1
+    assert summary["rows_rejected"] == 1
+
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        reason = con.execute("SELECT reason_code FROM rejected_dockets").fetchone()[0]
+        assert reason == "TEST_ROW"
+    finally:
+        con.close()
